@@ -1,0 +1,44 @@
+name: Verify regression
+on:
+  push:
+    branches: [verify/calendar-timezone-errors]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          ref: feaf1165b0ea667f93282a3eb77c0b1e379bfdb1
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version: stable
+          cache: false
+      - name: Check revision and formatting
+        run: |
+          go version
+          git log -1 --format='%H %an <%ae> %cn <%ce>'
+          test "$(git rev-parse HEAD)" = "feaf1165b0ea667f93282a3eb77c0b1e379bfdb1"
+          test "$(git rev-parse HEAD^)" = "85beb3e52d1b268c2b6af6a64a2ea20fd6b0351d"
+          test -z "$(gofmt -l calendar.go calendar_unit_test.go)"
+      - name: Reproduce on the original code with the new test
+        run: |
+          git restore --source=HEAD^ -- calendar.go
+          if go test -count=1 -v -run '^TestCalendarTimezoneErrors$' . > "$RUNNER_TEMP/before.log" 2>&1; then
+            cat "$RUNNER_TEMP/before.log"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/before.log"
+          grep -F -- '--- FAIL: TestCalendarTimezoneErrors' "$RUNNER_TEMP/before.log"
+          git restore -- calendar.go
+          git diff --exit-code
+      - name: Verify the fix
+        run: |
+          go test -count=1 -v -run '^TestCalendarTimezoneErrors$' .
+          go vet .
+      - name: Run the suite with the race detector
+        run: go test -race -count=1 ./...
