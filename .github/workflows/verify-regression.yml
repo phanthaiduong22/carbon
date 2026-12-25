@@ -1,0 +1,30 @@
+name: Verify regression
+on:
+  push:
+    branches: [verify/snapshot-language]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          ref: df2d7dd4d6f0f3f7d9405dbd94d00f54b4d667db
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version: stable
+          cache: false
+      - run: |
+          test -z "$(gofmt -l snapshot_language_test.go)"
+          git restore --source=HEAD^ -- setter.go
+          if go test -count=1 -run '^TestSnapshotCustomLanguage$' ./ > "$RUNNER_TEMP/before" 2>&1; then exit 1; fi
+          cat "$RUNNER_TEMP/before"
+          grep -F -- '--- FAIL: TestSnapshotCustomLanguage' "$RUNNER_TEMP/before"
+          git restore -- setter.go
+          go test -count=1 -run '^TestSnapshotCustomLanguage$' ./
+          go vet ./
+          go test -race -count=1 ./...
